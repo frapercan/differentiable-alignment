@@ -132,3 +132,25 @@ def test_two_gap_costs_match_textbook_programme(mode, temperature):
             got = float(align(s, gap, mode=mode, temperature=temperature, gap_b=gap_b)[0])
             ref = align_reference(s[0].tolist(), gap, mode=mode, temperature=temperature, gap_b=gap_b)
             assert abs(got - ref) < 1e-9, (m, n, gap, gap_b, got, ref)
+
+
+@pytest.mark.parametrize("temperature", [0.0, 1.0])
+def test_semiglobal_matches_textbook_programme(temperature):
+    """2026-11-09: every residue of the first sequence consumed, the second entered and left anywhere for free."""
+    g = torch.Generator().manual_seed(11)
+    for m, n in ((5, 9), (9, 5), (1, 4), (12, 12), (3, 1)):
+        s = torch.randn(1, m, n, generator=g, dtype=torch.float64)
+        for gap, gap_b in ((0.0, 2.0), (1.5, 0.3)):
+            got = float(align(s, gap, mode="semiglobal", temperature=temperature, gap_b=gap_b)[0])
+            ref = align_reference(s[0].tolist(), gap, mode="semiglobal", temperature=temperature, gap_b=gap_b)
+            assert abs(got - ref) < 1e-9, (m, n, gap, gap_b, got, ref)
+
+
+def test_semiglobal_padding_and_batching():
+    g = torch.Generator().manual_seed(3)
+    a = torch.randn(4, 7, 6, generator=g, dtype=torch.float64)
+    la, lb = torch.tensor([7, 3, 5, 1]), torch.tensor([6, 6, 2, 4])
+    got = align(a, 0.0, la, lb, mode="semiglobal", temperature=1.0, gap_b=1.0)
+    for k in range(4):
+        ref = align_reference(a[k, :la[k], :lb[k]].tolist(), 0.0, mode="semiglobal", temperature=1.0, gap_b=1.0)
+        assert abs(float(got[k]) - ref) < 1e-9
