@@ -12,12 +12,22 @@ match scores is the expected alignment, the probability of each pair of position
 What is aligned is given as a matrix of match scores, not as letters, so the same code aligns residues with a
 substitution matrix, a predicted distribution with the residues it should explain (-log of the probability as a cost,
 or log-probability as a score), or two sequences of learned codes with their dot products.
+
+2026-11-09 (branch rapido): the same programme with far fewer operations per anti-diagonal, since the loop is bound
+by how many small operations it sends to the card, not by arithmetic. The positions, the match-score indices and the
+border values of every anti-diagonal are computed once per call (positions and indices cached by size); the shifted
+neighbours are views of a padded copy instead of concatenations; the smoothed maximum at temperature 1 is a chain of
+logaddexp instead of a stack and a logsumexp. About 9 operations per anti-diagonal instead of about 40. The result
+is the same programme: checked against the previous version and the textbook programme (tests).
 """
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 
 NEG = -1.0e9          # an unreachable cell: finite, so no gradient becomes not-a-number
+
+_LAYOUT: dict = {}
 
 
 def _combine(options: list[torch.Tensor], temperature: float) -> torch.Tensor:
@@ -27,6 +37,24 @@ def _combine(options: list[torch.Tensor], temperature: float) -> torch.Tensor:
             out = torch.maximum(out, o)
         return out
     return temperature * torch.logsumexp(torch.stack(options) / temperature, dim=0)
+
+
+def _layout(m: int, n: int, dev: torch.device):
+    """Per anti-diagonal d (0..m+n) and slot i (0..m): whether (i, j = d - i) is a cell of the matrix, and the flat
+    index of scores[i - 1, j - 1] (clamped where it is not). Cached by size and device."""
+    key = (m, n, str(dev))
+    hit = _LAYOUT.get(key)
+    if hit is None:
+        d = torch.arange(m + n + 1, device=dev)[:, None]
+        i = torch.arange(m + 1, device=dev)[None]
+        j = d - i
+        inside = (i >= 1) & (i <= m) & (j >= 1) & (j <= n)
+        idx = ((i - 1).clamp(min=0) * n + (j - 1).clamp(min=0, max=n - 1)).clamp(max=max(m * n - 1, 0))
+        hit = (inside, idx)
+        if len(_LAYOUT) > 256:
+            _LAYOUT.clear()
+        _LAYOUT[key] = hit
+    return hit
 
 
 def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = None,
@@ -63,33 +91,50 @@ def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = Non
     semi = mode == "semiglobal"
     gb = gap if gap_b is None else gap_b
     i = torch.arange(m + 1, device=dev)                              # the row index of each slot of an anti-diagonal
+    inside, idx = _layout(m, n, dev)
     flat = scores.reshape(B, m * n)
-    neg = torch.full((B, m + 1), NEG, device=dev, dtype=dt)
-
-    def boundary(d: int) -> torch.Tensor:
-        # cells of anti-diagonal d on the first row (i = 0, j = d: d positions of the second sequence unmatched) or
-        # column (j = 0, i = d: d positions of the first)
-        row = torch.full_like(neg, 0.0 if (local or semi) else -gb * d)
-        col = torch.full_like(neg, 0.0 if local else -gap * d)
-        out = torch.where((i == 0) & (d <= n), row, neg)
-        return torch.where((i == d) & (d <= m) & (d > 0), col, out)
-
-    diag = [torch.where(i == 0, torch.zeros_like(neg), neg)]       # anti-diagonal 0: the empty prefix pair
+    # the border values of every anti-diagonal: the first row (i = 0, j = d: d positions of the second sequence
+    # unmatched) and the first column (j = 0, i = d: d positions of the first); every other slot unreachable
+    d_all = torch.arange(m + n + 1, device=dev)[:, None]
+    row_val = torch.zeros((), dtype=dt, device=dev) if (local or semi) else -gb * d_all.to(dt)
+    col_val = torch.zeros((), dtype=dt, device=dev) if local else -gap * d_all.to(dt)
+    on_row = (i[None] == 0) & (d_all <= n)
+    on_col = (i[None] == d_all) & (d_all <= m) & (d_all > 0)
+    border = torch.where(on_row, row_val, torch.where(on_col, col_val, torch.full((), NEG, dtype=dt, device=dev)))
+    t = float(temperature)
+    zero = torch.zeros((), device=dev, dtype=dt)
+    neg_row = torch.full((B, m + 1), NEG, device=dev, dtype=dt)
+    first = border[0].expand(B, -1)                                  # anti-diagonal 0: the empty prefix pair
+    diag = [first]
+    prevp = F.pad(first, (1, 0), value=NEG)                          # slot k of a padded diagonal holds i = k - 1
+    prev2p = None
+    same_gap = gap == gb
     for d in range(1, m + n + 1):
-        prev = diag[-1]
-        prev2 = diag[-2] if d >= 2 else neg
-        j = d - i
-        inside = (i >= 1) & (i <= m) & (j >= 1) & (j <= n)
-        idx = ((i - 1).clamp(min=0) * n + (j - 1).clamp(min=0, max=n - 1)).clamp(max=m * n - 1)
-        s = flat[:, idx]                                             # scores[b, i - 1, j - 1] where inside
-        up_left = torch.cat([neg[:, :1], prev2[:, :-1]], dim=1)      # H[i - 1, j - 1]
-        up = torch.cat([neg[:, :1], prev[:, :-1]], dim=1)            # H[i - 1, j]
-        left = prev                                                  # H[i, j - 1]
-        options = [up_left + s, up - gap, left - gb]
-        if local:
-            options.append(torch.zeros_like(prev))
-        cell = _combine(options, temperature)
-        diag.append(torch.where(inside, cell, boundary(d)))
+        s = flat[:, idx[d]]                                          # scores[b, i - 1, j - 1] where inside
+        up_left = prev2p[:, :m + 1] if prev2p is not None else neg_row   # H[i - 1, j - 1]
+        if same_gap:
+            g = prevp - gap
+            up, left = g[:, :m + 1], g[:, 1:]                        # H[i - 1, j] - gap, H[i, j - 1] - gap
+        else:
+            up, left = prevp[:, :m + 1] - gap, prevp[:, 1:] - gb
+        diagonal = up_left + s
+        if t == 0:
+            cell = torch.maximum(torch.maximum(diagonal, up), left)
+            if local:
+                cell = cell.clamp_min(0.0)
+        elif t == 1:
+            cell = torch.logaddexp(torch.logaddexp(diagonal, up), left)
+            if local:
+                cell = torch.logaddexp(cell, zero)                   # starting afresh here
+        else:
+            cell = torch.logaddexp(torch.logaddexp(diagonal / t, up / t), left / t)
+            if local:
+                cell = torch.logaddexp(cell, zero)
+            cell = t * cell
+        cur = torch.where(inside[d], cell, border[d])
+        diag.append(cur)
+        prev2p = prevp
+        prevp = F.pad(cur, (1, 0), value=NEG)
     H = torch.stack(diag, dim=1)                                     # (B, m + n + 1, m + 1): H[b, d, i] = H[i, d - i]
     if semi:
         # the last row (i = la), every column j from 0 to lb: diagonal la + j, slot la
