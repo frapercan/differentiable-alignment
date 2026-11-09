@@ -22,7 +22,7 @@ _NEG = tl.constexpr(-1.0e30)                           # the same, readable insi
 @triton.jit
 def _viterbi_kernel(E, VALID, ENTER, FIRST, BACK, PATH, L, S,
                     e_b, e_i, v_b, b_b, b_i, p_b, LMAX: tl.constexpr, BLOCK: tl.constexpr):
-    b = tl.program_id(0)
+    b = tl.program_id(0).to(tl.int64)                             # offsets pass 2**31 with big batches
     s = tl.arange(0, BLOCK)
     lane = s < S
     enter = tl.load(ENTER + b * S + s, mask=lane, other=0.0)

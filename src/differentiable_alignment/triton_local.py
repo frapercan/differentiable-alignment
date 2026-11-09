@@ -40,7 +40,7 @@ def _compose(a1, c1, a2, c2):
 @triton.jit
 def _rows_kernel(S, H, Z, LA, LB, m, n, gap, gap_b, border,
                  s_b, s_i, h_b, h_i, ROWS: tl.constexpr, BLOCK: tl.constexpr):
-    b = tl.program_id(0)
+    b = tl.program_id(0).to(tl.int64)                             # offsets pass 2**31 with big batches
     la = tl.load(LA + b)
     lb = tl.load(LB + b)
     j = tl.arange(0, BLOCK)                                      # column j of the table (0 .. n)
