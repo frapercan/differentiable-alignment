@@ -1,0 +1,19 @@
+[project]
+name = "differentiable-alignment"
+version = "0.1.0"
+description = "Sequence alignment on the GPU with a gradient: batched Needleman-Wunsch and Smith-Waterman, exact or smoothed"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.4"]
+
+[project.optional-dependencies]
+test = ["pytest", "parasail"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
