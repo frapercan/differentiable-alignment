@@ -23,6 +23,7 @@ import triton
 import triton.language as tl
 
 NEG = -1.0e9
+_NEG = tl.constexpr(-1.0e9)                           # the same, readable inside kernels
 
 
 @triton.jit
@@ -45,24 +46,24 @@ def _rows_kernel(S, H, Z, LA, LB, m, n, gap, gap_b, border,
     j = tl.arange(0, BLOCK)                                      # column j of the table (0 .. n)
     col = j <= n
     hb = H + b * h_b
-    prev = tl.where(col, border, NEG)                            # row 0
+    prev = tl.where(col, border, _NEG)                            # row 0
     prev = tl.where(j == 0, border, prev)
     tl.store(hb + j, prev, mask=col)
     acc = 0.0                                                    # the empty alignment
     for i in range(1, ROWS + 1):                                 # ROWS: the batch's longest first sequence, rounded up
         tl.debug_barrier()
         live = i <= m
-        diag = tl.load(hb + (i - 1) * h_i + j - 1, mask=(j >= 1) & col & live, other=NEG)   # H[i-1, j-1]
-        s = tl.load(S + b * s_b + (i - 1) * s_i + j - 1, mask=(j >= 1) & col & live, other=NEG)
+        diag = tl.load(hb + (i - 1) * h_i + j - 1, mask=(j >= 1) & col & live, other=_NEG)   # H[i-1, j-1]
+        s = tl.load(S + b * s_b + (i - 1) * s_i + j - 1, mask=(j >= 1) & col & live, other=_NEG)
         a = _lae(_lae(diag + s, prev - gap), 0.0)
         a = tl.where(j == 0, border, a)                          # H[i, 0]
-        a = tl.where(col, a, NEG)
+        a = tl.where(col, a, _NEG)
         c = tl.where(j == 0, 0.0, -gap_b) + tl.zeros([BLOCK], dtype=tl.float32)
         cur, _ = tl.associative_scan((a, c), 0, _compose)
-        cur = tl.where(col, cur, NEG)
+        cur = tl.where(col, cur, _NEG)
         tl.store(hb + i * h_i + j, cur, mask=col & live)
         ok = (j >= 1) & (j <= lb) & (i <= la)
-        v = tl.where(ok, cur, NEG)
+        v = tl.where(ok, cur, _NEG)
         mx = tl.maximum(tl.max(v, 0), acc)
         acc = mx + tl.log(tl.exp(acc - mx) + tl.sum(tl.exp(v - mx), 0))
         prev = cur

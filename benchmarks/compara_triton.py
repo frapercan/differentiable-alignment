@@ -50,3 +50,22 @@ for B, m, n in ((256, 300, 224), (1024, 300, 224), (4096, 300, 224), (256, 900, 
         t2, _ = timed(fo(f))
         print(f"B={B} {m}x{n} {name}: forward+backward {t*1e3:.1f} ms ({B/t:.0f} alignments/s, peak {mem:.2f} GB); "
               f"forward alone {t2*1e3:.1f} ms", flush=True)
+
+# the label path (triton_paths.viterbi) against step54_dominios.viterbi, when its path is given
+if len(sys.argv) > 2:
+    import importlib.util
+    from differentiable_alignment.triton_paths import viterbi as vt
+    spec = importlib.util.spec_from_file_location("s54", sys.argv[2])
+    s54 = importlib.util.module_from_spec(spec); spec.loader.exec_module(s54)
+    for B, L, S in ((16, 130, 9), (128, 600, 9), (128, 950, 9)):
+        emit = torch.randn(B, L, S, device=dev) * 3
+        lens = torch.randint(1, L + 1, (B,), device=dev); lens[0] = L
+        valid = torch.arange(L, device=dev)[None] < lens[:, None]
+        enter = torch.rand(B, S, device=dev) * 8
+        first = torch.rand(B, S, device=dev) * 3
+        p1 = s54.viterbi(emit, valid, enter, first)
+        p2 = vt(emit, valid, enter, first)
+        t1, _ = timed(lambda: s54.viterbi(emit, valid, enter, first))
+        t2, _ = timed(lambda: vt(emit, valid, enter, first))
+        print(f"label path B={B} L={L} S={S}: {int((p1 != p2).sum())} labels differ of {p1.numel()}; "
+              f"PyTorch {t1*1e3:.1f} ms, Triton {t2*1e3:.2f} ms", flush=True)
