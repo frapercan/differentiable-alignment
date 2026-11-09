@@ -22,6 +22,8 @@ is the same programme: checked against the previous version and the textbook pro
 """
 from __future__ import annotations
 
+import os
+
 import torch
 import torch.nn.functional as F
 
@@ -90,6 +92,14 @@ def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = Non
     local = mode == "local"
     semi = mode == "semiglobal"
     gb = gap if gap_b is None else gap_b
+    if local and temperature == 1 and scores.is_cuda and dt == torch.float32 and os.environ.get("ALIGN_TRITON", "1") != "0":
+        # the same programme as one Triton kernel per pass (triton_local.py); ALIGN_TRITON=0 keeps this one
+        try:
+            from .triton_local import align_local
+        except ImportError:
+            pass
+        else:
+            return align_local(scores, gap, la, lb, gb)
     i = torch.arange(m + 1, device=dev)                              # the row index of each slot of an anti-diagonal
     inside, idx = _layout(m, n, dev)
     flat = scores.reshape(B, m * n)
