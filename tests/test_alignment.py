@@ -118,3 +118,17 @@ def test_shift_is_cheap():
     diagonal = float(torch.diagonal(s[0]).sum())
     aligned = float(align(s, 1.0, temperature=0.0)[0])
     assert diagonal == -40.0 and aligned == 19 * 2.0 - 2 * 1.0
+
+
+@pytest.mark.parametrize("mode", ["global", "local"])
+@pytest.mark.parametrize("temperature", [0.0, 1.0])
+def test_two_gap_costs_match_textbook_programme(mode, temperature):
+    """2026-11-09: a different cost for positions of the second sequence left unmatched (profiles: residues free
+    against their background, skipped columns at their deletion cost), against the textbook programme."""
+    g = torch.Generator().manual_seed(7)
+    for m, n in ((5, 9), (9, 5), (1, 4), (12, 12)):
+        s = torch.randn(1, m, n, generator=g, dtype=torch.float64)
+        for gap, gap_b in ((0.0, 2.0), (1.5, 0.3)):
+            got = float(align(s, gap, mode=mode, temperature=temperature, gap_b=gap_b)[0])
+            ref = align_reference(s[0].tolist(), gap, mode=mode, temperature=temperature, gap_b=gap_b)
+            assert abs(got - ref) < 1e-9, (m, n, gap, gap_b, got, ref)

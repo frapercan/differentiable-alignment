@@ -12,7 +12,9 @@ def _smax(values: list[float], temperature: float) -> float:
     return top + temperature * math.log(sum(math.exp((v - top) / temperature) for v in values))
 
 
-def align_reference(scores: list[list[float]], gap: float, mode: str = "global", temperature: float = 0.0) -> float:
+def align_reference(scores: list[list[float]], gap: float, mode: str = "global", temperature: float = 0.0,
+                    gap_b: float | None = None) -> float:
+    gb = gap if gap_b is None else gap_b
     m = len(scores)
     n = len(scores[0]) if m else 0
     local = mode == "local"
@@ -20,10 +22,10 @@ def align_reference(scores: list[list[float]], gap: float, mode: str = "global",
     for i in range(1, m + 1):
         H[i][0] = 0.0 if local else -gap * i
     for j in range(1, n + 1):
-        H[0][j] = 0.0 if local else -gap * j
+        H[0][j] = 0.0 if local else -gb * j
     for i in range(1, m + 1):
         for j in range(1, n + 1):
-            opts = [H[i - 1][j - 1] + scores[i - 1][j - 1], H[i - 1][j] - gap, H[i][j - 1] - gap]
+            opts = [H[i - 1][j - 1] + scores[i - 1][j - 1], H[i - 1][j] - gap, H[i][j - 1] - gb]
             if local:
                 opts.append(0.0)
             H[i][j] = _smax(opts, temperature)

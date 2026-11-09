@@ -30,12 +30,17 @@ def _combine(options: list[torch.Tensor], temperature: float) -> torch.Tensor:
 
 
 def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = None,
-          lengths_b: torch.Tensor | None = None, mode: str = "global", temperature: float = 1.0) -> torch.Tensor:
+          lengths_b: torch.Tensor | None = None, mode: str = "global", temperature: float = 1.0,
+          gap_b: float | None = None) -> torch.Tensor:
     """Alignment scores of a batch of pairs.
 
     scores: (B, m, n); scores[b, i, j] is the score of matching position i of the first sequence with position j of
         the second (higher is better).
-    gap: the cost of each position left unmatched (linear gaps), a positive number.
+    gap: the cost of each position left unmatched (linear gaps), a positive number (0 is allowed).
+    gap_b: the cost of each position of the SECOND sequence left unmatched, when it differs from the first's (None:
+        the same gap). Added 2026-11-09 for profiles: a residue left unmatched pays only its background (gap 0
+        against a baseline that charges every residue its background) while a skipped profile column pays its own
+        deletion cost.
     lengths_a, lengths_b: (B,) real lengths of each pair; positions beyond them are padding and are never read.
     mode: "global" (every position matched or paying a gap) or "local" (the best pair of segments, at least 0).
     temperature: 0 for the exact maximum; above 0 for the smoothed one.
@@ -52,15 +57,18 @@ def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = Non
     if bool((la < 0).any() | (la > m).any() | (lb < 0).any() | (lb > n).any()):
         raise ValueError("lengths must lie between 0 and the matrix sizes")
     local = mode == "local"
+    gb = gap if gap_b is None else gap_b
     i = torch.arange(m + 1, device=dev)                              # the row index of each slot of an anti-diagonal
     flat = scores.reshape(B, m * n)
     neg = torch.full((B, m + 1), NEG, device=dev, dtype=dt)
 
     def boundary(d: int) -> torch.Tensor:
-        # cells of anti-diagonal d on the first row (i = 0, j = d) or column (j = 0, i = d)
-        val = 0.0 if local else -gap * d
-        on = ((i == 0) & (d <= n)) | ((i == d) & (d <= m))
-        return torch.where(on, torch.full_like(neg, val), neg)
+        # cells of anti-diagonal d on the first row (i = 0, j = d: d positions of the second sequence unmatched) or
+        # column (j = 0, i = d: d positions of the first)
+        row = torch.full_like(neg, 0.0 if local else -gb * d)
+        col = torch.full_like(neg, 0.0 if local else -gap * d)
+        out = torch.where((i == 0) & (d <= n), row, neg)
+        return torch.where((i == d) & (d <= m) & (d > 0), col, out)
 
     diag = [torch.where(i == 0, torch.zeros_like(neg), neg)]       # anti-diagonal 0: the empty prefix pair
     for d in range(1, m + n + 1):
@@ -73,7 +81,7 @@ def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = Non
         up_left = torch.cat([neg[:, :1], prev2[:, :-1]], dim=1)      # H[i - 1, j - 1]
         up = torch.cat([neg[:, :1], prev[:, :-1]], dim=1)            # H[i - 1, j]
         left = prev                                                  # H[i, j - 1]
-        options = [up_left + s, up - gap, left - gap]
+        options = [up_left + s, up - gap, left - gb]
         if local:
             options.append(torch.zeros_like(prev))
         cell = _combine(options, temperature)
@@ -94,11 +102,11 @@ def align(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = Non
 
 def expected_alignment(scores: torch.Tensor, gap: float, lengths_a: torch.Tensor | None = None,
                        lengths_b: torch.Tensor | None = None, mode: str = "global",
-                       temperature: float = 1.0) -> torch.Tensor:
+                       temperature: float = 1.0, gap_b: float | None = None) -> torch.Tensor:
     """(B, m, n) probability of each pair of positions being matched: the gradient of the smoothed score with respect
     to the match scores (with temperature 0, the optimal alignment as zeros and ones)."""
     s = scores.detach().requires_grad_(True)
     with torch.enable_grad():
-        total = align(s, gap, lengths_a, lengths_b, mode, temperature).sum()
+        total = align(s, gap, lengths_a, lengths_b, mode, temperature, gap_b).sum()
         (grad,) = torch.autograd.grad(total, s)
     return grad
