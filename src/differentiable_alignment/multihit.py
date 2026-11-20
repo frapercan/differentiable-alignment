@@ -1,4 +1,4 @@
-"""Multi-hit local alignment of a sequence against a profile (2026-11-10, branch rapido; for tandem repeats and
+"""Multi-hit local alignment of a sequence against a profile (2026-11-10; for tandem repeats and
 several domains of one family in a protein, after the second toy draw showed that one local alignment per protein
 leaves 96 % of tandem copies unrecovered).
 

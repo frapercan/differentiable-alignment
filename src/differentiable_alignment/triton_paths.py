@@ -1,5 +1,6 @@
-"""The best path of labels through per-residue gains, as one Triton kernel (2026-11-09, branch rapido): the same
-programme as step54_dominios.viterbi, whose loop over residues sends about 13 small operations to the card per residue.
+"""The best path of labels through per-residue gains, as one Triton kernel (2026-11-09): the same
+programme as the Viterbi pass of the laboratory's domain segmentation (step 54), whose loop over residues sends
+about 13 small operations to the card per residue.
 
     V[0, s] = emit[0, s] - first[s]
     V[i, s] = max(V[i-1, s], max_t V[i-1, t] - enter[s]) + emit[i, s]      (switching only from the best label)

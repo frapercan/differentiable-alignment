@@ -1,5 +1,6 @@
-"""Old (main, 6751d6c) against new (branch rapido) aligner: values and gradients on random inputs, every mode,
-temperatures 0, 1 and 0.5, equal and different gap costs, random lengths, float32 and float64."""
+"""The aligner as of 6751d6c against the faster programme that followed it (f4249ec onwards): values and gradients
+on random inputs, every mode, temperatures 0, 1 and 0.5, equal and different gap costs, random lengths, float32 and
+float64."""
 import importlib.util, itertools, sys
 import torch
 

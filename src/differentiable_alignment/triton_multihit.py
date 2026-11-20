@@ -1,4 +1,4 @@
-"""The multi-hit local alignment (multihit.py) as Triton kernels, with its gradient (2026-11-10, branch rapido).
+"""The multi-hit local alignment (multihit.py) as Triton kernels, with its gradient (2026-11-10).
 
 One program per pair runs the rows of multihit.py's programme inside the card:
 

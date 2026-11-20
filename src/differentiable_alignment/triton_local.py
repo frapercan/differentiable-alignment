@@ -1,5 +1,4 @@
-"""The smoothed local alignment (temperature 1) as one Triton kernel per pass, with its gradient (2026-11-09, branch
-rapido; the author: "vale, continua optimizando... que beneficio podria traernos triton?").
+"""The smoothed local alignment (temperature 1) as one Triton kernel per pass, with its gradient (2026-11-09).
 
 The same programme as align(..., mode="local", temperature=1.0, gap_b=...) in dynamic.py, computed row by row inside
 the card instead of one anti-diagonal per vectorised step sent from Python:

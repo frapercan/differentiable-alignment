@@ -13,7 +13,7 @@ What is aligned is given as a matrix of match scores, not as letters, so the sam
 substitution matrix, a predicted distribution with the residues it should explain (-log of the probability as a cost,
 or log-probability as a score), or two sequences of learned codes with their dot products.
 
-2026-11-09 (branch rapido): the same programme with far fewer operations per anti-diagonal, since the loop is bound
+2026-11-09: the same programme with far fewer operations per anti-diagonal, since the loop is bound
 by how many small operations it sends to the card, not by arithmetic. The positions, the match-score indices and the
 border values of every anti-diagonal are computed once per call (positions and indices cached by size); the shifted
 neighbours are views of a padded copy instead of concatenations; the smoothed maximum at temperature 1 is a chain of

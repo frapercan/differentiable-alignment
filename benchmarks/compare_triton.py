@@ -58,7 +58,8 @@ for B, m, n in ((256, 300, 224), (1024, 300, 224), (4096, 300, 224), (256, 900, 
         print(f"B={B} {m}x{n} {name}: forward+backward {t*1e3:.1f} ms ({B/t:.0f} alignments/s, peak {mem:.2f} GB); "
               f"forward alone {t2*1e3:.1f} ms", flush=True)
 
-# the label path (triton_paths.viterbi) against step54_dominios.viterbi, when its path is given
+# the label path (triton_paths.viterbi) against the laboratory's Viterbi pass of step 54, when the path of that
+# script is given as the second argument
 if len(sys.argv) > 2:
     import importlib.util
     from differentiable_alignment.triton_paths import viterbi as vt
